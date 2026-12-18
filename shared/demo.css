@@ -60,3 +60,9 @@ body{font-family:Inter,system-ui,-apple-system,sans-serif;color:var(--ink);backg
   .knob.hero{width:96px}
   .knob.hero .k-face{width:80px;height:80px}
 }
+/* additional faceplate + spectrum + chop styles for 2030 VST look */
+.rack[data-plugin] { display: grid; gap: 12px; }
+.rack .panel { min-height: 140px; }
+.knob .k-face { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--acc) 25%, transparent)); }
+.spectrum-wrap { position: relative; }
+.chop-steps { margin-top: 6px; }
