@@ -8,7 +8,8 @@ const $ = s => root.querySelector(s);
 const css = getComputedStyle(document.documentElement);
 const ACC = (getComputedStyle(root).getPropertyValue('--acc') || '#a78bfa').trim(), ACC2 = (getComputedStyle(root).getPropertyValue('--acc2') || '#e879f9').trim();
 const st = { meta: null, params: {}, defs: {}, ui: {}, ctx: null, buf: null, isLoop: true, name: 'Demo loop · 90 BPM (synthesised)', bpm: LOOP_BPM,
-  playing: false, node: null, src: null, out: null, t0: 0, off: 0, info: null, peaks: null, hold: [-90, -90], workletReady: null };
+  playing: false, paused: false, pauseOff: 0, node: null, src: null, out: null, t0: 0, off: 0, info: null, peaks: null, hold: [-90, -90], workletReady: null,
+  recording: false, recChunks: [], mediaDest: null, mediaRec: null, lastPeak: [-90, -90], lastRms: [-90, -90] };
 
 function err(msg) { const e = $('.err'); e.textContent = msg; e.style.display = 'block'; }
 // ---------- parameter mapping (apf curves) ----------
@@ -39,28 +40,49 @@ function makeNode(c, params, startFrame) {
   return new AudioWorkletNode(c, PROC, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
     processorOptions: { params: { ...params }, tempo: st.bpm, startFrame } });
 }
-function startAt(offset) {
-  const c = st.ctx, t0 = c.currentTime + 0.06, dur = st.isLoop ? LOOP_SEC : st.buf.duration; offset = ((offset % dur) + dur) % dur;
-  const src = c.createBufferSource(); src.buffer = st.buf; src.loop = true; if (st.isLoop) { src.loopStart = 0; src.loopEnd = Math.min(LOOP_SEC, st.buf.duration); }
-  const node = makeNode(c, st.params, Math.round((t0 - offset) * c.sampleRate));
-  node.port.onmessage = e => { if (e.data && e.data.info) st.info = e.data.info; };
-  src.connect(node); node.connect(st.out); src.connect(st.anIn); src.start(t0, offset);
-  st.out.gain.cancelScheduledValues(t0); st.out.gain.setValueAtTime(0, t0); st.out.gain.linearRampToValueAtTime(1, t0 + 0.03);
-  st.src = src; st.node = node; st.t0 = t0 - offset; st.playing = true; $('.play').classList.add('on'); $('.play').textContent = '■ Stop';
-}
-function stopNow(cb) {
-  if (!st.playing) { cb && cb(); return; }
-  const c = st.ctx, t = c.currentTime, src = st.src, node = st.node; st.playing = false; st.node = null; st.src = null;
-  st.out.gain.cancelScheduledValues(t); st.out.gain.setValueAtTime(st.out.gain.value, t); st.out.gain.linearRampToValueAtTime(0, t + 0.035);
-  setTimeout(() => { try { src.stop(); } catch (e) {} src.disconnect(); node.port.postMessage({ stop: true }); node.disconnect(); cb && cb(); }, 60);
-  $('.play').classList.remove('on'); $('.play').textContent = '▶ Play';
-}
-async function toggle() {
-  try { await ensureCtx(); } catch (e) { err('Audio could not start: ' + e.message); return; }
-  if (st.playing) stopNow(); else startAt(0);
-}
-function position() { if (!st.playing) return 0; const dur = st.isLoop ? LOOP_SEC : st.buf.duration; return ((st.ctx.currentTime - st.t0) % dur + dur) % dur; }
 
-// ---------- sources ----------
-async function decode(ab) { const oc = new OfflineAudioContext(2, 1, 44100); return await oc.decodeAudioData(ab); }
-async function loadDemo() { const r = await fetch(LOOP); if (!r.ok) throw new Error('demo loop ' + r.status); st.buf = await decode(await r.arrayBuffer()); st.isLoop = true; buildPeaks(); }
+const FREE_EXPORT_SEC = 45;
+
+function syncTransportUI() {
+  const play = $('.btn-play') || $('.play');
+  const pause = $('.btn-pause');
+  const stop = $('.btn-stop');
+  const rec = $('.btn-rec');
+  if (play) {
+    play.classList.toggle('on', st.playing && !st.paused);
+    play.textContent = st.playing && !st.paused ? '▶ Playing' : '▶ Play';
+  }
+  if (pause) {
+    pause.disabled = !st.playing && !st.paused;
+    pause.classList.toggle('on', st.paused);
+    pause.textContent = st.paused ? '❚❚ Paused' : '❚❚ Pause';
+  }
+  if (stop) stop.disabled = !st.playing && !st.paused;
+  if (rec) {
+    rec.classList.toggle('on', st.recording);
+    rec.textContent = st.recording ? '● REC' : '● Record';
+  }
+  const exp = $('.exp');
+  if (exp && !exp.dataset.baseLabel) exp.dataset.baseLabel = exp.textContent || 'Export WAV';
+}
+
+function position() {
+  if (st.paused) return st.pauseOff;
+  if (!st.playing) return 0;
+  const dur = st.isLoop ? LOOP_SEC : (st.buf ? st.buf.duration : 0);
+  if (!dur) return 0;
+  return ((st.ctx.currentTime - st.t0) % dur + dur) % dur;
+}
+
+async function doPlay() {
+  try { await ensureCtx(); } catch (e) { err('Audio could not start: ' + e.message); return; }
+  if (!st.buf) { err('No audio loaded'); return; }
+  if (st.playing && !st.paused) return;
+  const off = st.paused ? st.pauseOff : 0;
+  st.paused = false;
+  startAt(off);
+  if (st.recording && st.mediaRec && st.mediaRec.state === 'inactive') {
+    try { st.mediaRec.start(250); } catch (e) {}
+  }
+  syncTransportUI();
+}
