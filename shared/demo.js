@@ -181,3 +181,60 @@ function stopRecording(download) {
   st.recording = false;
   const rec = st.mediaRec;
   st.mediaRec = null;
+  const finish = async () => {
+    if (!download || !st.recChunks.length) { st.recChunks = []; syncTransportUI(); return; }
+    const blob = new Blob(st.recChunks, { type: rec && rec.mimeType || 'audio/webm' });
+    st.recChunks = [];
+    try {
+      // Prefer WAV for engineers: decode then re-wrap
+      const ab = await blob.arrayBuffer();
+      const buf = await st.ctx.decodeAudioData(ab.slice(0));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(wav(buf));
+      const pr = ($('#preset') && $('#preset').value) || 'take';
+      a.download = `nodaw-${PLUG}-${pr.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-rec.wav`;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    } catch (e) {
+      // fallback: native blob
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `nodaw-${PLUG}-rec.webm`;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    }
+    syncTransportUI();
+  };
+  if (rec && rec.state !== 'inactive') {
+    rec.onstop = finish;
+    try { rec.stop(); } catch (e) { finish(); }
+  } else finish();
+  syncTransportUI();
+}
+
+function toggleRecord() {
+  if (st.recording) stopRecording(true);
+  else startRecording();
+}
+
+function upgradeTransportDOM() {
+  const box = document.querySelector('.box.transport');
+  if (!box) return;
+  // Rebuild transport row while keeping A/B
+  const ab = box.querySelector('.ab');
+  const abHTML = ab ? ab.outerHTML : '<div class="ab" style="grid-column:1/-1"><button class="a sel" type="button">A · Effect</button><button class="b" type="button">B · Bypass</button></div>';
+  box.innerHTML = `
+    <div class="trow">
+      <button class="btn btn-play play" type="button">▶ Play</button>
+      <button class="btn btn-pause" type="button">❚❚ Pause</button>
+      <button class="btn btn-stop" type="button">■ Stop</button>
+      <button class="btn btn-rec" type="button">● Record</button>
+    </div>
+    ${abHTML}`;
+  // Ensure export button label mentions free limit
+  const exp = document.querySelector('.exp');
+  if (exp) {
+    exp.textContent = '⤓ Free export WAV (≤' + FREE_EXPORT_SEC + 's)';
+    exp.title = 'Browser demo free export is limited to ' + FREE_EXPORT_SEC + ' seconds. Full-length export is in the VST.';
+  }
+}
