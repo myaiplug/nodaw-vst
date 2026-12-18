@@ -2,6 +2,7 @@
 import { CHOP_PATTERNS } from './dsp.js';
 import { A0, SWEEP, pt, arc, FACEPLATES } from './faceplates.js';
 import { createFaceplateUI } from './demo-knobs.js';
+import { createVisualizer } from './demo-viz.js';
 const root = document.getElementById('demo');
 const PLUG = root.dataset.plugin, PROC = root.dataset.proc;
 const WORKLET = new URL('./worklet.js', location.href).href, META = new URL('./meta.json', location.href).href;
@@ -186,6 +187,7 @@ async function exportWav() {
 
 const face = createFaceplateUI({ st, set, toNorm, fromNorm, fmt, ACC, ACC2, PLUG });
 const buildControls = face.buildControls;
+const viz = createVisualizer({ st, set, $, PLUG, ACC, ACC2, send });
 
 function buildPeaks() {
   if (!st.buf) { st.peaks = null; return; }
@@ -198,27 +200,7 @@ function buildPeaks() {
   }
   st.peaks = peaks;
 }
-function drawMeter() {
-  const c = document.querySelector('.meter canvas') || document.querySelector('#meter');
-  if (!c || !st.anOut) return;
-  const ctx = c.getContext('2d');
-  const w = c.width, h = c.height;
-  const data = new Float32Array(st.anOut.fftSize);
-  st.anOut.getFloatTimeDomainData(data);
-  let peak = 0, sum = 0;
-  for (let i = 0; i < data.length; i++) { const x = data[i]; peak = Math.max(peak, Math.abs(x)); sum += x * x; }
-  const rms = Math.sqrt(sum / data.length);
-  const peakDb = 20 * Math.log10(peak + 1e-9);
-  const rmsDb = 20 * Math.log10(rms + 1e-9);
-  st.lastPeak = [peakDb, peakDb]; st.lastRms = [rmsDb, rmsDb];
-  ctx.fillStyle = '#0a0a12'; ctx.fillRect(0, 0, w, h);
-  const toY = db => Math.max(0, Math.min(h, h * (1 - (db + 60) / 60)));
-  ctx.fillStyle = peakDb > -1 ? '#f43f5e' : '#34d399';
-  ctx.fillRect(w * 0.2, toY(peakDb), w * 0.25, h - toY(peakDb));
-  ctx.fillStyle = '#60a5fa';
-  ctx.fillRect(w * 0.55, toY(rmsDb), w * 0.25, h - toY(rmsDb));
-}
-function tick() { drawMeter(); requestAnimationFrame(tick); }
+function tick() { viz.tick(); requestAnimationFrame(tick); }
 async function boot() {
   try {
     st.meta = await (await fetch(META)).json();
@@ -242,6 +224,7 @@ async function boot() {
       };
     }
     buildControls();
+    viz.buildSteps();
     upgradeTransportDOM();
     await loadDemo();
     if ($('.srcname')) $('.srcname').textContent = st.name;
