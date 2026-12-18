@@ -40,3 +40,5 @@ function makeNode(c, params, startFrame) {
   return new AudioWorkletNode(c, PROC, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
     processorOptions: { params: { ...params }, tempo: st.bpm, startFrame } });
 }
+function startAt(offset) {
+  const c = st.ctx, t0 = c.currentTime + 0.06, dur = st.isLoop ? LOOP_SEC : st.buf.duration
