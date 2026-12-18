@@ -62,3 +62,70 @@ function syncTransportUI() {
     rec.classList.toggle('on', st.recording);
     rec.textContent = st.recording ? '● REC' : '● Record';
   }
+  const exp = $('.exp');
+  if (exp && !exp.dataset.baseLabel) exp.dataset.baseLabel = exp.textContent || 'Export WAV';
+}
+
+function position() {
+  if (st.paused) return st.pauseOff;
+  if (!st.playing) return 0;
+  const dur = st.isLoop ? LOOP_SEC : (st.buf ? st.buf.duration : 0);
+  if (!dur) return 0;
+  return ((st.ctx.currentTime - st.t0) % dur + dur) % dur;
+}
+
+async function doPlay() {
+  try { await ensureCtx(); } catch (e) { err('Audio could not start: ' + e.message); return; }
+  if (!st.buf) { err('No audio loaded'); return; }
+  if (st.playing && !st.paused) return;
+  const off = st.paused ? st.pauseOff : 0;
+  st.paused = false;
+  startAt(off);
+  if (st.recording && st.mediaRec && st.mediaRec.state === 'inactive') {
+    try { st.mediaRec.start(250); } catch (e) {}
+  }
+  syncTransportUI();
+}
+
+function doPause() {
+  if (!st.playing || st.paused) return;
+  st.pauseOff = position();
+  st.paused = true;
+  const c = st.ctx, t = c.currentTime, src = st.src, node = st.node;
+  st.playing = false; st.node = null; st.src = null;
+  if (st.out) {
+    st.out.gain.cancelScheduledValues(t);
+    st.out.gain.setValueAtTime(st.out.gain.value, t);
+    st.out.gain.linearRampToValueAtTime(0, t + 0.03);
+  }
+  setTimeout(() => {
+    try { src && src.stop(); } catch (e) {}
+    try { src && src.disconnect(); } catch (e) {}
+    try { node && node.port.postMessage({ stop: true }); node.disconnect(); } catch (e) {}
+  }, 50);
+  if (st.recording && st.mediaRec && st.mediaRec.state === 'recording') {
+    try { st.mediaRec.pause && st.mediaRec.pause(); } catch (e) {}
+  }
+  syncTransportUI();
+}
+
+function doStop() {
+  st.paused = false;
+  st.pauseOff = 0;
+  stopNow(() => {
+    if (st.recording) stopRecording(false);
+    syncTransportUI();
+  });
+  syncTransportUI();
+}
+
+async function toggle() {
+  if (st.playing && !st.paused) doPause();
+  else await doPlay();
+}
+
+function ensureMediaDest() {
+  if (st.mediaDest || !st.ctx || !st.out) return;
+  st.mediaDest = st.ctx.createMediaStreamDestination();
+  st.out.connect(st.mediaDest);
+}
