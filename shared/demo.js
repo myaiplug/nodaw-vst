@@ -187,7 +187,7 @@ async function exportWav() {
 
 const face = createFaceplateUI({ st, set, toNorm, fromNorm, fmt, ACC, ACC2, PLUG });
 const buildControls = face.buildControls;
-const viz = createVisualizer({ st, set, $, PLUG, ACC, ACC2, send });
+const viz = createVisualizer({ st, set, $, PLUG, ACC, ACC2, send, toNorm, fromNorm, fmt });
 
 function buildPeaks() {
   if (!st.buf) { st.peaks = null; return; }
@@ -224,7 +224,7 @@ async function boot() {
       };
     }
     buildControls();
-    viz.buildSteps();
+    viz.init();
     upgradeTransportDOM();
     await loadDemo();
     if ($('.srcname')) $('.srcname').textContent = st.name;
