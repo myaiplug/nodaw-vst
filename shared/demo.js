@@ -259,3 +259,46 @@ function drawMeter() {
   ctx.fillStyle = '#60a5fa';
   ctx.fillRect(w * 0.55, toY(rmsDb), w * 0.25, h - toY(rmsDb));
 }
+function tick() { drawMeter(); requestAnimationFrame(tick); }
+async function boot() {
+  try {
+    st.meta = await (await fetch(META)).json();
+    for (const p of st.meta.params) st.defs[p.id] = p.kind === 'float' ? p.default : (p.default != null ? p.default : 0);
+    st.params = { ...st.defs };
+    const sel = document.querySelector('#preset');
+    if (sel && st.meta.presets) {
+      sel.innerHTML = '';
+      for (const name of Object.keys(st.meta.presets)) {
+        const o = document.createElement('option'); o.value = name; o.textContent = name; sel.appendChild(o);
+      }
+      const first = Object.keys(st.meta.presets)[0];
+      if (first) {
+        sel.value = first;
+        const pr = st.meta.presets[first];
+        if (pr && pr.params) for (const [k, v] of Object.entries(pr.params)) st.params[k] = v;
+      }
+      sel.onchange = () => {
+        const pr = st.meta.presets[sel.value];
+        if (pr && pr.params) for (const [k, v] of Object.entries(pr.params)) set(k, v);
+      };
+    }
+    buildControls();
+    upgradeTransportDOM();
+    await loadDemo();
+    if ($('.srcname')) $('.srcname').textContent = st.name;
+    const play = $('.btn-play') || $('.play');
+    const pause = $('.btn-pause');
+    const stop = $('.btn-stop');
+    const rec = $('.btn-rec');
+    if (play) play.onclick = () => doPlay();
+    if (pause) pause.onclick = () => doPause();
+    if (stop) stop.onclick = () => doStop();
+    if (rec) rec.onclick = () => toggleRecord();
+    const exp = $('.exp'); if (exp) exp.onclick = () => exportWav();
+    const file = $('#file'); if (file) file.onchange = e => loadFile(e.target.files && e.target.files[0]);
+    const demoBtn = $('.demo'); if (demoBtn) demoBtn.onclick = () => useDemo();
+    tick();
+    syncTransportUI();
+  } catch (e) { err('Boot failed: ' + (e.message || e)); console.error(e); }
+}
+boot();
