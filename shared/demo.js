@@ -62,27 +62,3 @@ function syncTransportUI() {
     rec.classList.toggle('on', st.recording);
     rec.textContent = st.recording ? '● REC' : '● Record';
   }
-  const exp = $('.exp');
-  if (exp && !exp.dataset.baseLabel) exp.dataset.baseLabel = exp.textContent || 'Export WAV';
-}
-
-function position() {
-  if (st.paused) return st.pauseOff;
-  if (!st.playing) return 0;
-  const dur = st.isLoop ? LOOP_SEC : (st.buf ? st.buf.duration : 0);
-  if (!dur) return 0;
-  return ((st.ctx.currentTime - st.t0) % dur + dur) % dur;
-}
-
-async function doPlay() {
-  try { await ensureCtx(); } catch (e) { err('Audio could not start: ' + e.message); return; }
-  if (!st.buf) { err('No audio loaded'); return; }
-  if (st.playing && !st.paused) return;
-  const off = st.paused ? st.pauseOff : 0;
-  st.paused = false;
-  startAt(off);
-  if (st.recording && st.mediaRec && st.mediaRec.state === 'inactive') {
-    try { st.mediaRec.start(250); } catch (e) {}
-  }
-  syncTransportUI();
-}
