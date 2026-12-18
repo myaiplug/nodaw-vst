@@ -1,6 +1,7 @@
 // NoDAW browser demo — page side. The DSP runs in ./worklet.js (the plugin's engine ported to an AudioWorklet).
 import { CHOP_PATTERNS } from './dsp.js';
 import { A0, SWEEP, pt, arc, FACEPLATES } from './faceplates.js';
+import { createFaceplateUI } from './demo-knobs.js';
 const root = document.getElementById('demo');
 const PLUG = root.dataset.plugin, PROC = root.dataset.proc;
 const WORKLET = new URL('./worklet.js', location.href).href, META = new URL('./meta.json', location.href).href;
@@ -183,51 +184,9 @@ async function exportWav() {
   } catch (e) { err('Export failed: ' + e.message); } finally { btn.disabled = false; btn.textContent = label; }
 }
 
-function paramById(id) { return (st.meta && st.meta.params || []).find(p => p.id === id); }
-function buildControls() {
-  const host = document.querySelector('.face-host') || document.querySelector('#params') || document.querySelector('.box.params');
-  if (!host) return;
-  const fp = FACEPLATES[PLUG];
-  host.innerHTML = '';
-  host.classList.add('face-host');
-  if (!fp) { host.innerHTML = '<p class="muted">No faceplate map for ' + PLUG + '</p>'; return; }
-  const rack = document.createElement('div');
-  rack.className = 'rack';
-  for (const panel of fp.panels || []) {
-    const el = document.createElement('section');
-    el.className = 'panel';
-    el.dataset.panel = panel.id || '';
-    const h = document.createElement('h3');
-    h.className = 'panel-title';
-    h.textContent = panel.title;
-    el.appendChild(h);
-    const grid = document.createElement('div');
-    grid.className = 'panel-grid';
-    for (const slot of panel.keys || []) {
-      const key = typeof slot === 'string' ? slot : slot.k;
-      const p = paramById(key);
-      if (!p) continue;
-      const cell = document.createElement('div');
-      cell.className = 'knob-cell' + (slot.hero ? ' hero' : '');
-      const lab = document.createElement('div');
-      lab.className = 'knob-label';
-      lab.textContent = p.name || key;
-      const val = document.createElement('div');
-      val.className = 'knob-val';
-      val.textContent = fmt(p, st.params[key] != null ? st.params[key] : p.default);
-      const range = document.createElement('input');
-      range.type = 'range'; range.min = 0; range.max = 1; range.step = 0.001;
-      range.value = toNorm(p, st.params[key] != null ? st.params[key] : (p.default != null ? p.default : p.min));
-      range.addEventListener('input', () => { const v = fromNorm(p, +range.value); set(key, v); val.textContent = fmt(p, v); });
-      st.ui[key] = (v) => { range.value = toNorm(p, v); val.textContent = fmt(p, v); };
-      cell.appendChild(lab); cell.appendChild(range); cell.appendChild(val);
-      grid.appendChild(cell);
-    }
-    el.appendChild(grid);
-    rack.appendChild(el);
-  }
-  host.appendChild(rack);
-}
+const face = createFaceplateUI({ st, set, toNorm, fromNorm, fmt, ACC, ACC2, PLUG });
+const buildControls = face.buildControls;
+
 function buildPeaks() {
   if (!st.buf) { st.peaks = null; return; }
   const ch = st.buf.getChannelData(0), n = 256, step = Math.max(1, Math.floor(ch.length / n));
@@ -296,7 +255,11 @@ async function boot() {
     if (rec) rec.onclick = () => toggleRecord();
     const exp = $('.exp'); if (exp) exp.onclick = () => exportWav();
     const file = $('#file'); if (file) file.onchange = e => loadFile(e.target.files && e.target.files[0]);
-    const demoBtn = $('.demo'); if (demoBtn) demoBtn.onclick = () => useDemo();
+    const demoBtn = $('.usedemo') || $('.demo'); if (demoBtn) demoBtn.onclick = () => useDemo();
+    const loadBtn = $('.load'); if (loadBtn && $('#file')) loadBtn.onclick = () => $('#file').click();
+    const btnA = document.querySelector('.ab .a'); const btnB = document.querySelector('.ab .b');
+    if (btnA) btnA.onclick = () => { set('bypass', 0); btnA.classList.add('sel'); if (btnB) btnB.classList.remove('sel'); };
+    if (btnB) btnB.onclick = () => { set('bypass', 1); btnB.classList.add('sel'); if (btnA) btnA.classList.remove('sel'); };
     tick();
     syncTransportUI();
   } catch (e) { err('Boot failed: ' + (e.message || e)); console.error(e); }
