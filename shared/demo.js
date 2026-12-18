@@ -182,3 +182,80 @@ async function exportWav() {
     a.download = `nodaw-${PLUG}-${pr.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}${st.params.bypass ? '-bypass' : ''}.wav`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   } catch (e) { err('Export failed: ' + e.message); } finally { btn.disabled = false; btn.textContent = label; }
 }
+
+function paramById(id) { return (st.meta && st.meta.params || []).find(p => p.id === id); }
+function buildControls() {
+  const host = document.querySelector('.face-host') || document.querySelector('#params') || document.querySelector('.box.params');
+  if (!host) return;
+  const fp = FACEPLATES[PLUG];
+  host.innerHTML = '';
+  host.classList.add('face-host');
+  if (!fp) { host.innerHTML = '<p class="muted">No faceplate map for ' + PLUG + '</p>'; return; }
+  const rack = document.createElement('div');
+  rack.className = 'rack';
+  for (const panel of fp.panels || []) {
+    const el = document.createElement('section');
+    el.className = 'panel';
+    el.dataset.panel = panel.id || '';
+    const h = document.createElement('h3');
+    h.className = 'panel-title';
+    h.textContent = panel.title;
+    el.appendChild(h);
+    const grid = document.createElement('div');
+    grid.className = 'panel-grid';
+    for (const slot of panel.keys || []) {
+      const key = typeof slot === 'string' ? slot : slot.k;
+      const p = paramById(key);
+      if (!p) continue;
+      const cell = document.createElement('div');
+      cell.className = 'knob-cell' + (slot.hero ? ' hero' : '');
+      const lab = document.createElement('div');
+      lab.className = 'knob-label';
+      lab.textContent = p.name || key;
+      const val = document.createElement('div');
+      val.className = 'knob-val';
+      val.textContent = fmt(p, st.params[key] != null ? st.params[key] : p.default);
+      const range = document.createElement('input');
+      range.type = 'range'; range.min = 0; range.max = 1; range.step = 0.001;
+      range.value = toNorm(p, st.params[key] != null ? st.params[key] : (p.default != null ? p.default : p.min));
+      range.addEventListener('input', () => { const v = fromNorm(p, +range.value); set(key, v); val.textContent = fmt(p, v); });
+      st.ui[key] = (v) => { range.value = toNorm(p, v); val.textContent = fmt(p, v); };
+      cell.appendChild(lab); cell.appendChild(range); cell.appendChild(val);
+      grid.appendChild(cell);
+    }
+    el.appendChild(grid);
+    rack.appendChild(el);
+  }
+  host.appendChild(rack);
+}
+function buildPeaks() {
+  if (!st.buf) { st.peaks = null; return; }
+  const ch = st.buf.getChannelData(0), n = 256, step = Math.max(1, Math.floor(ch.length / n));
+  const peaks = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let m = 0; const o = i * step;
+    for (let j = 0; j < step && o + j < ch.length; j++) m = Math.max(m, Math.abs(ch[o + j]));
+    peaks[i] = m;
+  }
+  st.peaks = peaks;
+}
+function drawMeter() {
+  const c = document.querySelector('.meter canvas') || document.querySelector('#meter');
+  if (!c || !st.anOut) return;
+  const ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  const data = new Float32Array(st.anOut.fftSize);
+  st.anOut.getFloatTimeDomainData(data);
+  let peak = 0, sum = 0;
+  for (let i = 0; i < data.length; i++) { const x = data[i]; peak = Math.max(peak, Math.abs(x)); sum += x * x; }
+  const rms = Math.sqrt(sum / data.length);
+  const peakDb = 20 * Math.log10(peak + 1e-9);
+  const rmsDb = 20 * Math.log10(rms + 1e-9);
+  st.lastPeak = [peakDb, peakDb]; st.lastRms = [rmsDb, rmsDb];
+  ctx.fillStyle = '#0a0a12'; ctx.fillRect(0, 0, w, h);
+  const toY = db => Math.max(0, Math.min(h, h * (1 - (db + 60) / 60)));
+  ctx.fillStyle = peakDb > -1 ? '#f43f5e' : '#34d399';
+  ctx.fillRect(w * 0.2, toY(peakDb), w * 0.25, h - toY(peakDb));
+  ctx.fillStyle = '#60a5fa';
+  ctx.fillRect(w * 0.55, toY(rmsDb), w * 0.25, h - toY(rmsDb));
+}
