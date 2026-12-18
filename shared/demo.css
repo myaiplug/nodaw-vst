@@ -1,2 +1,8 @@
-/* placeholder - will replace */
-.face-host{margin-top:14px}
+/* NoDAW browser demo pages — shared look (matches /nodaw-vst/) */
+:root{--bg:#0b0912;--panel:#14111d;--panel2:#0f0c17;--line:#2a2338;--ink:#ece8f6;--mute:#9a91b0;--amber:#fbbf24;--green:#4ade80;--acc:#a78bfa;--acc2:#e879f9}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg);overflow-x:hidden;overflow-x:clip}
+body{font-family:"Space Grotesk",system-ui,sans-serif;color:var(--ink);line-height:1.5;overflow-x:hidden;background:
+ radial-gradient(1100px 560px at 85% -12%,color-mix(in srgb,var(--acc) 26%,transparent),transparent 62%),
+ radial-gradient(900px 520px at -12% 34%,color-mix(in srgb,var(--acc2) 13%,transparent),transparent 62%),var(--bg)}
+/* RESTORE IN PROGRESS - full content via follow-up */
