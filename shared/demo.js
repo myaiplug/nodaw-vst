@@ -1,5 +1,6 @@
 // NoDAW browser demo — page side. The DSP runs in ./worklet.js (the plugin's engine ported to an AudioWorklet).
 import { CHOP_PATTERNS } from './dsp.js';
+import { A0, SWEEP, pt, arc, FACEPLATES } from './faceplates.js';
 const root = document.getElementById('demo');
 const PLUG = root.dataset.plugin, PROC = root.dataset.proc;
 const WORKLET = new URL('./worklet.js', location.href).href, META = new URL('./meta.json', location.href).href;
