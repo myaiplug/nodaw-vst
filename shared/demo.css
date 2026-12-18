@@ -43,17 +43,19 @@ h1 em{font-style:normal;color:var(--acc)}
 .meter.clip .mval{color:#f87171;font-weight:600}
 .meter.clip .bar>i{background:linear-gradient(90deg,var(--green),#fbbf24 55%,#f87171)}
 
-/* Faceplate rack */
-.face-host{margin-top:.75rem}
-.rack{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.75rem}
+/* Faceplate rack + rotary knobs */
+.ctls,.face-host{margin-top:1rem}
+.rack{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.85rem}
 .panel{background:linear-gradient(165deg,rgba(20,20,32,.95),rgba(10,10,18,.98));border:1px solid rgba(167,139,250,.22);border-radius:12px;padding:.75rem .85rem 1rem;box-shadow:0 0 24px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.04)}
 .panel-title{font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;color:rgba(232,121,249,.85);margin:0 0 .65rem;font-weight:600}
-.panel-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:.55rem .45rem;align-items:end}
-.knob-cell{text-align:center}
-.knob-cell.hero{grid-column:span 2}
-.knob-label{font-size:.62rem;color:rgba(200,200,220,.75);margin-bottom:.25rem;letter-spacing:.04em}
-.knob-val{font-size:.68rem;color:#c4b5fd;margin-top:.2rem;font-variant-numeric:tabular-nums}
-.knob-cell input[type=range]{width:100%;accent-color:#a78bfa}
+.panel-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:.5rem;align-items:start;justify-items:center}
+.knob{width:76px;text-align:center;user-select:none}
+.knob.hero{width:100px}
+.knob .k-face{cursor:grab;touch-action:none}
+.knob .k-face:active{cursor:grabbing}
+.knob .k-svg{width:100%;height:auto;display:block;filter:drop-shadow(0 0 8px rgba(167,139,250,.15))}
+.knob .k-label{font-size:.6rem;color:rgba(200,200,220,.75);margin-top:.2rem;letter-spacing:.04em}
+.knob .k-val{font-size:.65rem;color:#c4b5fd;font-variant-numeric:tabular-nums;font-family:"JetBrains Mono",monospace}
 .trow{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.5rem}
 .trow .btn{min-width:4.5rem;padding:.4rem .65rem;border-radius:8px;border:1px solid rgba(167,139,250,.35);background:rgba(18,18,28,.9);color:#e8e4ff;cursor:pointer;font-size:.78rem}
 .trow .btn.on,.trow .btn-play.on{background:linear-gradient(135deg,rgba(167,139,250,.35),rgba(232,121,249,.25));border-color:rgba(232,121,249,.55)}
