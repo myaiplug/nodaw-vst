@@ -1,1 +1,66 @@
-PLACEHOLDER_JS
+// NoDAW browser demo — page side. The DSP runs in ./worklet.js (the plugin's engine ported to an AudioWorklet).
+import { CHOP_PATTERNS } from './dsp.js';
+const root = document.getElementById('demo');
+const PLUG = root.dataset.plugin, PROC = root.dataset.proc;
+const WORKLET = new URL('./worklet.js', location.href).href, META = new URL('./meta.json', location.href).href;
+const LOOP = new URL('../assets/demo-loop.mp3', location.href).href, LOOP_BPM = 90, LOOP_SEC = 16 * 60 / LOOP_BPM;
+const $ = s => root.querySelector(s);
+const css = getComputedStyle(document.documentElement);
+const ACC = (getComputedStyle(root).getPropertyValue('--acc') || '#a78bfa').trim(), ACC2 = (getComputedStyle(root).getPropertyValue('--acc2') || '#e879f9').trim();
+const st = { meta: null, params: {}, defs: {}, ui: {}, ctx: null, buf: null, isLoop: true, name: 'Demo loop · 90 BPM (synthesised)', bpm: LOOP_BPM,
+  playing: false, node: null, src: null, out: null, t0: 0, off: 0, info: null, peaks: null, hold: [-90, -90], workletReady: null };
+
+function err(msg) { const e = $('.err'); e.textContent = msg; e.style.display = 'block'; }
+// ---------- parameter mapping (apf curves) ----------
+function toNorm(p, v) { const lo = p.min, hi = p.max; v = Math.min(hi, Math.max(lo, v));
+  if (p.curve === 'Curve::Log' && lo > 0) return Math.log(v / lo) / Math.log(hi / lo);
+  const m = /Power\(([\d.]+)\)/.exec(p.curve || ''); const t = (v - lo) / (hi - lo); return m ? Math.pow(t, 1 / parseFloat(m[1])) : t; }
+function fromNorm(p, t) { const lo = p.min, hi = p.max; t = Math.min(1, Math.max(0, t));
+  if (p.curve === 'Curve::Log' && lo > 0) return lo * Math.pow(hi / lo, t);
+  const m = /Power\(([\d.]+)\)/.exec(p.curve || ''); return lo + (hi - lo) * (m ? Math.pow(t, parseFloat(m[1])) : t); }
+function fmt(p, v) { const d = p.decimals != null ? parseInt(p.decimals, 10) : (Math.abs(p.max - p.min) > 50 ? 0 : 1);
+  let s = Number(v).toFixed(isNaN(d) ? 1 : d); if (p.unit === 'Hz' && v >= 1000) s = (v / 1000).toFixed(v >= 10000 ? 1 : 2) + 'k';
+  return s + (p.unit ? (p.unit === 'Hz' && v >= 1000 ? 'Hz' : ' ' + p.unit) : ''); }
+
+// ---------- audio ----------
+function send(msg) { if (st.node) st.node.port.postMessage(msg); }
+function set(id, v, quiet) { st.params[id] = v; send({ params: { [id]: v } }); if (!quiet && st.ui[id]) st.ui[id](v); }
+async function ensureCtx() {
+  if (!st.ctx) { const AC = window.AudioContext || window.webkitAudioContext; st.ctx = new AC({ latencyHint: 'interactive' });
+    if (!st.ctx.audioWorklet) throw new Error('This browser has no AudioWorklet support.');
+    st.workletReady = st.ctx.audioWorklet.addModule(WORKLET);
+    const c = st.ctx; st.out = c.createGain(); st.out.gain.value = 0; st.anIn = c.createAnalyser(); st.anOut = c.createAnalyser();
+    for (const a of [st.anIn, st.anOut]) { a.fftSize = 4096; a.smoothingTimeConstant = 0.78; }
+    st.split = c.createChannelSplitter(2); st.anL = c.createAnalyser(); st.anR = c.createAnalyser(); st.anL.fftSize = st.anR.fftSize = 2048;
+    st.out.connect(st.anOut); st.out.connect(c.destination); st.out.connect(st.split); st.split.connect(st.anL, 0); st.split.connect(st.anR, 1); }
+  await st.workletReady; if (st.ctx.state !== 'running') await st.ctx.resume();
+}
+function makeNode(c, params, startFrame) {
+  return new AudioWorkletNode(c, PROC, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+    processorOptions: { params: { ...params }, tempo: st.bpm, startFrame } });
+}
+function startAt(offset) {
+  const c = st.ctx, t0 = c.currentTime + 0.06, dur = st.isLoop ? LOOP_SEC : st.buf.duration; offset = ((offset % dur) + dur) % dur;
+  const src = c.createBufferSource(); src.buffer = st.buf; src.loop = true; if (st.isLoop) { src.loopStart = 0; src.loopEnd = Math.min(LOOP_SEC, st.buf.duration); }
+  const node = makeNode(c, st.params, Math.round((t0 - offset) * c.sampleRate));
+  node.port.onmessage = e => { if (e.data && e.data.info) st.info = e.data.info; };
+  src.connect(node); node.connect(st.out); src.connect(st.anIn); src.start(t0, offset);
+  st.out.gain.cancelScheduledValues(t0); st.out.gain.setValueAtTime(0, t0); st.out.gain.linearRampToValueAtTime(1, t0 + 0.03);
+  st.src = src; st.node = node; st.t0 = t0 - offset; st.playing = true; $('.play').classList.add('on'); $('.play').textContent = '■ Stop';
+}
+function stopNow(cb) {
+  if (!st.playing) { cb && cb(); return; }
+  const c = st.ctx, t = c.currentTime, src = st.src, node = st.node; st.playing = false; st.node = null; st.src = null;
+  st.out.gain.cancelScheduledValues(t); st.out.gain.setValueAtTime(st.out.gain.value, t); st.out.gain.linearRampToValueAtTime(0, t + 0.035);
+  setTimeout(() => { try { src.stop(); } catch (e) {} src.disconnect(); node.port.postMessage({ stop: true }); node.disconnect(); cb && cb(); }, 60);
+  $('.play').classList.remove('on'); $('.play').textContent = '▶ Play';
+}
+async function toggle() {
+  try { await ensureCtx(); } catch (e) { err('Audio could not start: ' + e.message); return; }
+  if (st.playing) stopNow(); else startAt(0);
+}
+function position() { if (!st.playing) return 0; const dur = st.isLoop ? LOOP_SEC : st.buf.duration; return ((st.ctx.currentTime - st.t0) % dur + dur) % dur; }
+
+// ---------- sources ----------
+async function decode(ab) { const oc = new OfflineAudioContext(2, 1, 44100); return await oc.decodeAudioData(ab); }
+async function loadDemo() { const r = await fetch(LOOP); if (!r.ok) throw new Error('demo loop ' + r.status); st.buf = await decode(await r.arrayBuffer()); st.isLoop = true; buildPeaks(); }
