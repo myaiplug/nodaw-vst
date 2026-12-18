@@ -41,4 +41,28 @@ function makeNode(c, params, startFrame) {
     processorOptions: { params: { ...params }, tempo: st.bpm, startFrame } });
 }
 function startAt(offset) {
-  const c = st.ctx, t0 = c.currentTime + 0.06, dur = st.isLoop ? LOOP_SEC : st.buf.duration
+  const c = st.ctx, t0 = c.currentTime + 0.06, dur = st.isLoop ? LOOP_SEC : st.buf.duration; offset = ((offset % dur) + dur) % dur;
+  const src = c.createBufferSource(); src.buffer = st.buf; src.loop = true; if (st.isLoop) { src.loopStart = 0; src.loopEnd = Math.min(LOOP_SEC, st.buf.duration); }
+  const node = makeNode(c, st.params, Math.round((t0 - offset) * c.sampleRate));
+  node.port.onmessage = e => { if (e.data && e.data.info) st.info = e.data.info; };
+  src.connect(node); node.connect(st.out); src.connect(st.anIn); src.start(t0, offset);
+  st.out.gain.cancelScheduledValues(t0); st.out.gain.setValueAtTime(0, t0); st.out.gain.linearRampToValueAtTime(1, t0 + 0.03);
+  st.src = src; st.node = node; st.t0 = t0 - offset; st.playing = true; st.paused = false; syncTransportUI();
+}
+function stopNow(cb) {
+  if (!st.playing && !st.paused) { cb && cb(); return; }
+  const c = st.ctx, t = c && c.currentTime, src = st.src, node = st.node;
+  st.playing = false; st.paused = false; st.pauseOff = 0; st.node = null; st.src = null;
+  if (st.out && c) {
+    st.out.gain.cancelScheduledValues(t);
+    st.out.gain.setValueAtTime(st.out.gain.value, t);
+    st.out.gain.linearRampToValueAtTime(0, t + 0.035);
+  }
+  setTimeout(() => {
+    try { src && src.stop(); } catch (e) {}
+    try { src && src.disconnect(); } catch (e) {}
+    try { if (node) { node.port.postMessage({ stop: true }); node.disconnect(); } } catch (e) {}
+    cb && cb();
+  }, 60);
+  syncTransportUI();
+}
