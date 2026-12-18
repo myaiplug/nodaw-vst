@@ -116,7 +116,6 @@ function doPause() {
   if (!st.playing || st.paused) return;
   st.pauseOff = position();
   st.paused = true;
-  // stop audio but keep paused state
   const c = st.ctx, t = c.currentTime, src = st.src, node = st.node;
   st.playing = false; st.node = null; st.src = null;
   if (st.out) {
@@ -146,7 +145,6 @@ function doStop() {
 }
 
 async function toggle() {
-  // back-compat: single play button still works
   if (st.playing && !st.paused) doPause();
   else await doPlay();
 }
@@ -186,7 +184,6 @@ function stopRecording(download) {
     const blob = new Blob(st.recChunks, { type: rec && rec.mimeType || 'audio/webm' });
     st.recChunks = [];
     try {
-      // Prefer WAV for engineers: decode then re-wrap
       const ab = await blob.arrayBuffer();
       const buf = await st.ctx.decodeAudioData(ab.slice(0));
       const a = document.createElement('a');
@@ -196,7 +193,6 @@ function stopRecording(download) {
       document.body.appendChild(a); a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
     } catch (e) {
-      // fallback: native blob
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `nodaw-${PLUG}-rec.webm`;
@@ -220,21 +216,60 @@ function toggleRecord() {
 function upgradeTransportDOM() {
   const box = document.querySelector('.box.transport');
   if (!box) return;
-  // Rebuild transport row while keeping A/B
   const ab = box.querySelector('.ab');
   const abHTML = ab ? ab.outerHTML : '<div class="ab" style="grid-column:1/-1"><button class="a sel" type="button">A · Effect</button><button class="b" type="button">B · Bypass</button></div>';
-  box.innerHTML = `
-    <div class="trow">
-      <button class="btn btn-play play" type="button">▶ Play</button>
-      <button class="btn btn-pause" type="button">❚❚ Pause</button>
-      <button class="btn btn-stop" type="button">■ Stop</button>
-      <button class="btn btn-rec" type="button">● Record</button>
-    </div>
-    ${abHTML}`;
-  // Ensure export button label mentions free limit
+  box.innerHTML = `<div class="trow"><button class="btn btn-play play" type="button">▶ Play</button><button class="btn btn-pause" type="button">❚❚ Pause</button><button class="btn btn-stop" type="button">■ Stop</button><button class="btn btn-rec" type="button">● Record</button></div>${abHTML}`;
   const exp = document.querySelector('.exp');
   if (exp) {
     exp.textContent = '⤓ Free export WAV (≤' + FREE_EXPORT_SEC + 's)';
     exp.title = 'Browser demo free export is limited to ' + FREE_EXPORT_SEC + ' seconds. Full-length export is in the VST.';
   }
+}
+
+// ---------- sources ----------
+async function decode(ab) { const oc = new OfflineAudioContext(2, 1, 44100); return await oc.decodeAudioData(ab); }
+async function loadDemo() { const r = await fetch(LOOP); if (!r.ok) throw new Error('demo loop ' + r.status); st.buf = await decode(await r.arrayBuffer()); st.isLoop = true; buildPeaks(); }
+async function loadFile(f) {
+  if (!f) return; $('.srcname').textContent = 'Decoding ' + f.name + '…';
+  try { const b = await decode(await f.arrayBuffer()); const wasPlaying = st.playing;
+    stopNow(() => { st.buf = b; st.isLoop = false; st.name = f.name; $('.srcname').textContent = f.name; buildPeaks(); if (wasPlaying) startAt(0); });
+    if (!wasPlaying) { st.buf = b; st.isLoop = false; st.name = f.name; $('.srcname').textContent = f.name; buildPeaks(); }
+    $('.bpmhint').style.display = 'block';
+  } catch (e) { $('.srcname').textContent = st.name; err('Could not decode that file (' + (e.message || e) + '). Try WAV, MP3, M4A or OGG.'); }
+}
+function useDemo() { const go = () => loadDemo().then(() => { st.name = 'Demo loop · 90 BPM (synthesised)'; $('.srcname').textContent = st.name; setBpm(LOOP_BPM); $('.bpmhint').style.display = 'none'; });
+  if (st.playing) stopNow(() => go().then(() => startAt(0))); else go(); }
+function setBpm(v) { v = Math.min(240, Math.max(40, +v || 120)); st.bpm = v; $('#bpm').value = v; send({ tempo: v }); }
+
+// ---------- offline render (export + self-test) ----------
+async function render(params, seconds) {
+  const b = st.buf, sr = b.sampleRate, oc = new OfflineAudioContext(2, Math.ceil(seconds * sr), sr);
+  await oc.audioWorklet.addModule(WORKLET);
+  const p = { ...params }; if (PLUG === 'chronos-weaver' && p.source === 'Snapshot') p.capture = true;
+  const s = oc.createBufferSource(); s.buffer = b; if (st.isLoop) { s.loop = true; s.loopEnd = Math.min(LOOP_SEC, b.duration); }
+  const n = makeNode(oc, p, 0); s.connect(n); n.connect(oc.destination); s.start(0); return await oc.startRendering();
+}
+function wav(buf) {
+  const n = buf.length, ch = 2, out = new DataView(new ArrayBuffer(44 + n * ch * 2)), w = (o, s) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); out.setUint32(4, 36 + n * ch * 2, true); w(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, ch, true);
+  out.setUint32(24, buf.sampleRate, true); out.setUint32(28, buf.sampleRate * ch * 2, true); out.setUint16(32, ch * 2, true); out.setUint16(34, 16, true); w(36, 'data'); out.setUint32(40, n * ch * 2, true);
+  const L = buf.getChannelData(0), R = buf.getChannelData(1); let o = 44;
+  for (let i = 0; i < n; i++) { for (const x of [L[i], R[i]]) { const v = Math.max(-1, Math.min(1, x)); out.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); o += 2; } }
+  return new Blob([out], { type: 'audio/wav' });
+}
+async function exportWav() {
+  const btn = $('.exp'); btn.disabled = true; const label = btn.textContent; btn.textContent = 'Rendering…';
+  try {
+    const raw = st.isLoop ? 2 * LOOP_SEC : Math.min((st.buf ? st.buf.duration : 0) + 3, 240);
+    const secs = Math.min(raw, FREE_EXPORT_SEC);
+    if (raw > FREE_EXPORT_SEC) {
+      if (!window.__nodawFreeExportNoted) {
+        window.__nodawFreeExportNoted = true;
+        console.info('[NoDAW] Free browser export capped at ' + FREE_EXPORT_SEC + 's. Full length in the VST.');
+      }
+    }
+    const r = await render(st.params, secs);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(wav(r)); const pr = $('#preset').value || 'custom';
+    a.download = `nodaw-${PLUG}-${pr.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}${st.params.bypass ? '-bypass' : ''}.wav`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  } catch (e) { err('Export failed: ' + e.message); } finally { btn.disabled = false; btn.textContent = label; }
 }
