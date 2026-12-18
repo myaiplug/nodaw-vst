@@ -124,3 +124,60 @@ function doPause() {
     st.out.gain.setValueAtTime(st.out.gain.value, t);
     st.out.gain.linearRampToValueAtTime(0, t + 0.03);
   }
+  setTimeout(() => {
+    try { src && src.stop(); } catch (e) {}
+    try { src && src.disconnect(); } catch (e) {}
+    try { node && node.port.postMessage({ stop: true }); node.disconnect(); } catch (e) {}
+  }, 50);
+  if (st.recording && st.mediaRec && st.mediaRec.state === 'recording') {
+    try { st.mediaRec.pause && st.mediaRec.pause(); } catch (e) {}
+  }
+  syncTransportUI();
+}
+
+function doStop() {
+  st.paused = false;
+  st.pauseOff = 0;
+  stopNow(() => {
+    if (st.recording) stopRecording(false);
+    syncTransportUI();
+  });
+  syncTransportUI();
+}
+
+async function toggle() {
+  // back-compat: single play button still works
+  if (st.playing && !st.paused) doPause();
+  else await doPlay();
+}
+
+function ensureMediaDest() {
+  if (st.mediaDest || !st.ctx || !st.out) return;
+  st.mediaDest = st.ctx.createMediaStreamDestination();
+  st.out.connect(st.mediaDest);
+}
+
+function startRecording() {
+  if (st.recording) return;
+  try { ensureMediaDest(); } catch (e) { err('Record setup failed: ' + e.message); return; }
+  if (!st.mediaDest) { err('Record not available'); return; }
+  st.recChunks = [];
+  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+    : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+  try {
+    st.mediaRec = mime ? new MediaRecorder(st.mediaDest.stream, { mimeType: mime }) : new MediaRecorder(st.mediaDest.stream);
+  } catch (e) { err('MediaRecorder unavailable: ' + e.message); return; }
+  st.mediaRec.ondataavailable = e => { if (e.data && e.data.size) st.recChunks.push(e.data); };
+  st.mediaRec.onstop = () => {};
+  st.recording = true;
+  if (st.playing && !st.paused) {
+    try { st.mediaRec.start(250); } catch (e) {}
+  }
+  syncTransportUI();
+}
+
+function stopRecording(download) {
+  if (!st.recording) return;
+  st.recording = false;
+  const rec = st.mediaRec;
+  st.mediaRec = null;
