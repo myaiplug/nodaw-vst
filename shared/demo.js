@@ -83,3 +83,16 @@ function knobControl(p, hero = false) {
   el.addEventListener('touchstart', e => { e.preventDefault(); drag = true; el.classList.add('dragging'); lastY = e.touches[0].clientY; window.addEventListener('touchmove', onMove, { passive: false }); window.addEventListener('touchend', onUp); }, { passive: false });
   return el;
 }
+
+// FACEPLATES layout tables matching the real VST product shots / ui/ layouts
+const FACEPLATES = {
+  screw: {
+    panels: [
+      { title: "Screw", id: "screw", keys: [{ k: "amount", hero: true }, { k: "rate" }, { k: "depth" }, { k: "feedback" }] },
+      { title: "Tone & Space", id: "tone", keys: [{ k: "tone" }, { k: "space" }, { k: "width" }] },
+      { title: "Output", id: "out", keys: [{ k: "mix" }, { k: "output" }] }
+    ],
+    chop: true
+  },
+  // ... more panels for other plugins continue in next chunks
+};
