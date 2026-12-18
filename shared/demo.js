@@ -43,4 +43,43 @@ function startAt(offset) {
   const c = st.ctx, t0 = c.currentTime + 0.06, dur = st.isLoop ? LOOP_SEC : st.buf.duration; offset = ((offset % dur) + dur) % dur;
   const src = c.createBufferSource(); src.buffer = st.buf; src.loop = true; if (st.isLoop) { src.loopStart = 0; src.loopEnd = Math.min(LOOP_SEC, st.buf.duration); }
   const node = makeNode(c, st.params, Math.round((t0 - offset) * c.sampleRate));
-  node.port.onmessage = e => { if (e.data && e.data.
+  node.port.onmessage = e => { if (e.data && e.data.info) st.info = e.data.info; };
+  src.connect(node); node.connect(st.out); src.connect(st.anIn); src.start(t0, offset);
+  st.out.gain.cancelScheduledValues(t0); st.out.gain.setValueAtTime(0, t0); st.out.gain.linearRampToValueAtTime(1, t0 + 0.03);
+  st.src = src; st.node = node; st.t0 = t0 - offset; st.playing = true; $('.play').classList.add('on'); $('.play').textContent = '■ Stop';
+}
+function stop() {
+  if (!st.playing) return; const t = st.ctx.currentTime; st.out.gain.cancelScheduledValues(t); st.out.gain.setValueAtTime(st.out.gain.value, t); st.out.gain.linearRampToValueAtTime(0, t + 0.04);
+  try { st.src.stop(t + 0.05); } catch (_) {}
+  st.playing = false; $('.play').classList.remove('on'); $('.play').textContent = '▶ Play';
+  st.off = ((st.ctx.currentTime - st.t0) % (st.isLoop ? LOOP_SEC : st.buf.duration) + (st.isLoop ? LOOP_SEC : st.buf.duration)) % (st.isLoop ? LOOP_SEC : st.buf.duration);
+}
+function toggle() { if (st.playing) stop(); else startAt(st.off); }
+
+// ---------- UI helpers ----------
+function knobSvg(r = 28) {
+  const s = r * 2 + 8; return `<svg class="k-face" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}"><defs><radialGradient id="kg" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#3a3550"/><stop offset="100%" stop-color="#14111d"/></radialGradient><filter id="glow"><feGaussianBlur stdDeviation="1.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><circle cx="${r+4}" cy="${r+4}" r="${r}" fill="url(#kg)" stroke="#2a2338" stroke-width="1.5"/><circle cx="${r+4}" cy="${r+4}" r="${r-6}" fill="#0c0a12" stroke="#1e1830" stroke-width="1"/><g class="needle" transform="rotate(0 ${r+4} ${r+4})"><line x1="${r+4}" y1="${r+4}" x2="${r+4}" y2="${4 + 4}" stroke="var(--acc)" stroke-width="2.5" stroke-linecap="round" filter="url(#glow)"/><circle cx="${r+4}" cy="${r+4}" r="3.5" fill="#ece8f6"/></g></svg>`;
+}
+function knobControl(p, hero = false) {
+  const el = document.createElement('div'); el.className = 'knob' + (hero ? ' hero' : ''); el.dataset.id = p.id;
+  el.innerHTML = knobSvg(hero ? 38 : 28) + `<div class="k-label">${p.name || p.id}</div><div class="k-val">${fmt(p, st.params[p.id] ?? p.default)}</div>`;
+  const needle = el.querySelector('.needle');
+  const valEl = el.querySelector('.k-val');
+  const A0 = 135, SWEEP = 270; // degrees, matching the real plugin kit
+  const pt = (r, deg) => [50 + r * Math.cos((deg - 90) * Math.PI / 180), 50 + r * Math.sin((deg - 90) * Math.PI / 180)];
+  function update(v) {
+    const t = toNorm(p, v); const ang = A0 + t * SWEEP; needle.setAttribute('transform', `rotate(${ang} ${50} ${50})`);
+    valEl.textContent = fmt(p, v);
+  }
+  st.ui[p.id] = update; update(st.params[p.id] ?? p.default);
+  let drag = false, lastY = 0;
+  const onMove = e => {
+    if (!drag) return; const dy = (e.touches ? e.touches[0].clientY : e.clientY) - lastY; lastY = e.touches ? e.touches[0].clientY : e.clientY;
+    const range = p.max - p.min; const step = range / 200; let v = st.params[p.id] - dy * step; v = Math.max(p.min, Math.min(p.max, v));
+    set(p.id, v);
+  };
+  const onUp = () => { drag = false; el.classList.remove('dragging'); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('touchmove', onMove); window.removeEventListener('touchend', onUp); };
+  el.addEventListener('pointerdown', e => { e.preventDefault(); drag = true; el.classList.add('dragging'); lastY = e.clientY; window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp); });
+  el.addEventListener('touchstart', e => { e.preventDefault(); drag = true; el.classList.add('dragging'); lastY = e.touches[0].clientY; window.addEventListener('touchmove', onMove, { passive: false }); window.addEventListener('touchend', onUp); }, { passive: false });
+  return el;
+}
